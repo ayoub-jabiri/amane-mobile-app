@@ -1,56 +1,112 @@
-# Welcome to your Expo app 👋
+# Amane (أمان) — mobile app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Expo / React Native app for Amane: anonymous harassment map, simplified guides on violence and rights,
+the support pathway, a directory of support services and an information chat. Arabic first (RTL),
+with Darija (`ary`), Tamazight (`zgh`), French and English.
 
-## Get started
+The UI is complete and runs on **static data** by default (`src/data`, shared with the web app).
+Every screen reads data through the API layer, so switching to the real backend is one variable.
 
-1. Install dependencies
+## Stack
 
-   ```bash
-   npm install
-   ```
+- Expo SDK 58, React Native 0.88, React 19 with the React Compiler
+- Expo Router (`src/app`), typed routes
+- TanStack Query for data, i18next for copy (5 locales, RTL)
+- Reanimated 4 + Gesture Handler for motion (all motion respects "Reduce motion")
+- MapLibre React Native (OpenFreeMap tiles) for the maps
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Getting started
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+### Expo Go vs. development build
 
-### Other setup steps
+MapLibre ships native code that **Expo Go does not include**. In Expo Go (and on web) the app still
+works: the map screens show the city list fallback, and the services map toggle is hidden.
+For the real maps, use a development build:
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```bash
+npx expo run:android      # or: npx expo run:ios
+# or in the cloud
+npx eas-cli@latest build --profile development
+```
 
-## Learn more
+`android/` and `ios/` are generated (Continuous Native Generation); configure native behaviour in
+`app.json` only.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Configuration
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Copy `.env.example` to `.env`. Only `EXPO_PUBLIC_*` variables are read, and they are inlined in the
+bundle: never put a secret in them.
 
-## Join the community
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `EXPO_PUBLIC_USE_MOCK` | `true` | `false` switches every service from `src/data` to the backend. |
+| `EXPO_PUBLIC_API_URL` | `https://api.amane.ma/api/v1` | Base URL of the Laravel API (see `API_DOCS.md` in the backend repo). |
+| `EXPO_PUBLIC_MAP_STYLE_URL` | bundled `src/data/map-style.json` (web app style, OpenFreeMap tiles) | Optional MapLibre style URL override. |
 
-Join our community of developers creating universal apps.
+### Mock vs. backend
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- `src/lib/api/*` holds one service per domain. Each checks `USE_MOCK` and either returns the static
+  data (with a short simulated latency) or calls the backend through `client.ts`, validating every
+  response with the schemas in `src/lib/schemas`.
+- `src/lib/api/hooks` exposes them as React Query hooks; screens only use these hooks.
+- In mock mode, report submission and chat answers are simulated and nothing leaves the device.
+
+### Proposed backend change: `window=30d`
+
+The map's "Last 30 days" filter is applied locally in mock mode (the reports carry only an ISO week).
+Against the backend, the app sends `GET /public/harassment/cells?window=30d`. This parameter is **not
+in the current API** and is proposed; until it exists, the backend ignores it and returns every
+published cell.
+
+## Scripts
+
+```bash
+npx expo start         # dev server
+npx expo lint          # ESLint
+npx tsc --noEmit       # type check
+npx jest               # unit tests (logic + translation parity)
+npx expo-doctor        # dependency / config checks
+```
+
+Typed routes live in `.expo/types/router.d.ts` and are regenerated by `npx expo start`.
+
+## Project layout
+
+```
+src/
+  app/                 routes only (tabs, report wizard, content screens)
+  components/
+    ui/                design-system primitives (Button, Card, Sheet, Screen, …)
+    motion/            animation helpers (PressableScale, Stagger, FadeInView)
+    navigation/        custom tab bar (with the Quick Exit button)
+    features/          map, chat, report, services, language, content
+  data/                static content shared with the web app
+  lib/                 api, geo, i18n, schemas, utils, storage, links
+  messages/            web copy (5 locales) + app/ (mobile-only copy)
+  providers/           preferences (locale, onboarding) and query client
+  theme/               colours, spacing, typography, RTL helpers
+```
+
+## Safety and privacy rules
+
+- **Quick exit** is reachable on every screen (tab bar, bottom bar of other screens, every sheet).
+  It unmounts the navigator (dropping all in-memory state and the query cache) and shows a neutral screen. On Android, `FLAG_SECURE` hides the app
+  from recent apps and also blocks screenshots.
+- No account, analytics or ads. Only the locale and the onboarding flag are stored (SecureStore).
+- Chat messages and report answers live in memory only.
+- Report locations are snapped on the device to a ~150 m cell; the exact point is discarded.
+  The map shows bands (3–5, 6–10, 11+), never counts; areas under 3 reports are hidden.
+- Links open only for `https:` and `tel:`; e-mail addresses are shown as text.
+- Location is requested only when the person taps "Show my location".
+
+## Known limits
+
+- Voice input in the chat is a mock (no microphone); the flow and states are real.
+- Tamazight (`zgh`) copy needs review by a native speaker; dates fall back to French formatting
+  when the runtime lacks `zgh` Intl data.
+- Content is a prototype pending legal / specialist review (see the notes in each screen).
