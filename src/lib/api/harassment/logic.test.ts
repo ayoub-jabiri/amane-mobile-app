@@ -1,70 +1,70 @@
-import type { HarassmentReport } from "@/types";
-import { bandFor, selectCells, withinRecentWeeks } from "./logic";
+import type { HarassmentCell } from "@/types";
+import { cellsQuery, groupCellsByCity, needsViewRequest, prepareReport, snapBounds } from "./logic";
 
-const report = (patch: Partial<HarassmentReport> = {}): HarassmentReport => ({
-  id: Math.random().toString(36),
-  cellId: "a",
-  lat: 33.5899,
-  lng: -7.6039,
-  category: "verbal",
-  period: "evening",
-  createdWeek: "2026-W40",
-  status: "published",
+const cell = (patch: Partial<HarassmentCell> = {}): HarassmentCell => ({
+  cellId: "evdmyjk",
+  centerLat: 33.59,
+  centerLng: -7.62,
+  band: "1-2",
+  topCategories: ["verbal"],
+  periods: ["evening"],
+  cityId: "casablanca",
   ...patch,
 });
 
-const many = (count: number, patch: Partial<HarassmentReport> = {}) => Array.from({ length: count }, () => report(patch));
+describe("cellsQuery", () => {
+  it("is empty for the national overview without filters", () => {
+    expect(cellsQuery(null, { category: "all", period: "all" })).toBe("");
+  });
 
-describe("bandFor", () => {
-  it("suppresses areas under the publication threshold and never exposes counts", () => {
-    expect(bandFor(0)).toBeNull();
-    expect(bandFor(2)).toBeNull();
-    expect(bandFor(3)).toBe("3-5");
-    expect(bandFor(5)).toBe("3-5");
-    expect(bandFor(6)).toBe("6-10");
-    expect(bandFor(10)).toBe("6-10");
-    expect(bandFor(11)).toBe("11+");
+  it("sends the four bounds to 4 decimals and only the chosen filters", () => {
+    const query = new URLSearchParams(
+      cellsQuery({ south: 33.5, west: -7.70001, north: 33.6, east: -7.5 }, { category: "verbal", period: "all" }),
+    );
+    expect(Object.fromEntries(query)).toEqual({
+      south: "33.5000",
+      west: "-7.7000",
+      north: "33.6000",
+      east: "-7.5000",
+      category: "verbal",
+    });
+  });
+
+  it("sends the time of day as `period`", () => {
+    expect(cellsQuery(null, { category: "all", period: "night" })).toBe("period=night");
   });
 });
 
-describe("selectCells", () => {
-  it("publishes only cells with enough published reports", () => {
-    const cells = selectCells([
-      ...many(3),
-      ...many(2, { cellId: "b" }),
-      ...many(5, { cellId: "c", status: "pending" }),
-      report({ cellId: "a", status: "hidden" }),
-    ]);
-    expect(cells.map((cell) => cell.cellId)).toEqual(["a"]);
-    expect(cells[0].band).toBe("3-5");
+describe("view bounds", () => {
+  it("snaps outward to the shared grid and stays idempotent", () => {
+    const view = snapBounds({ south: 33.52, west: -7.66, north: 33.61, east: -7.51 });
+    expect(view).toEqual({ south: 33.5, west: -7.7, north: 33.65, east: -7.5 });
+    expect(snapBounds(view)).toEqual(view);
   });
 
-  it("applies filters before the threshold, and ranks the top categories", () => {
-    const reports = [...many(3, { category: "following" }), ...many(2, { category: "verbal", period: "night" })];
-    expect(selectCells(reports, { category: "verbal", period: "all" })).toEqual([]);
-    const [cell] = selectCells(reports);
-    expect(cell.band).toBe("3-5");
-    expect(cell.topCategories[0]).toBe("following");
-    expect(cell.periods).toEqual(["evening", "night"]);
-  });
-
-  it("names the nearest city", () => {
-    const [cell] = selectCells(many(3));
-    expect(cell.cityId).toBeTruthy();
+  it("asks for a box only when the backend accepts its size", () => {
+    expect(needsViewRequest({ south: 33.5, west: -7.7, north: 33.65, east: -7.5 })).toBe(true);
+    expect(needsViewRequest({ south: 30, west: -9, north: 34, east: -5 })).toBe(false);
   });
 });
 
-describe("withinRecentWeeks", () => {
-  it("keeps the last weeks relative to the newest report, across years", () => {
-    const reports = [
-      report({ id: "old", createdWeek: "2025-W48" }),
-      report({ id: "new", createdWeek: "2026-W02" }),
-      report({ id: "edge", createdWeek: "2025-W52" }),
-    ];
-    expect(withinRecentWeeks(reports, 4).map((item) => item.id)).toEqual(["new", "edge"]);
+describe("groupCellsByCity", () => {
+  it("rolls cells up per city with the highest band", () => {
+    const [city] = groupCellsByCity([cell(), cell({ cellId: "evdmyjm", band: "6-10" })], "en");
+    expect(city).toMatchObject({ cityId: "casablanca", band: "6-10", cellCount: 2 });
+  });
+});
+
+describe("prepareReport", () => {
+  it("requires consent first", () => {
+    expect(() =>
+      prepareReport({ consent: false, position: { lat: 33.59, lng: -7.62 }, category: "verbal", period: "night" } as never),
+    ).toThrow("consent-required");
   });
 
-  it("returns nothing when no week is valid", () => {
-    expect(withinRecentWeeks([report({ createdWeek: "soon" })], 4)).toEqual([]);
+  it("keeps only the snapped cell centre", () => {
+    const report = prepareReport({ consent: true, position: { lat: 33.591234, lng: -7.621234 }, category: "verbal", period: "night" } as never);
+    expect(report.position.cellId).toMatch(/^-?\d+_-?\d+$/);
+    expect(report.position.lat).not.toBe(33.591234);
   });
 });

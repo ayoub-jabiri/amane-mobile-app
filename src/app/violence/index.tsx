@@ -114,7 +114,7 @@ export default function ViolenceIndex() {
       <Card tone="mint" style={styles.cta}>
         <Text variant="bodyStrong">{t("violence.cta.deviceTitle")}</Text>
         <Text variant="small" color={colors.muted}>
-          {t("violence.cta.deviceBody")}
+          {t("app.violence.deviceBody")}
         </Text>
       </Card>
     </Screen>

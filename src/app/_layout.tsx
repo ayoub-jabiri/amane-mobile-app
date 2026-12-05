@@ -14,19 +14,18 @@ import { useEffect, useState } from "react";
 import { Platform, Pressable, Text as RNText, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { NeutralNotes } from "@/components/features/quick-exit/NeutralNotes";
+import { shouldRetry } from "@/lib/api/hooks";
 import { defaultLocale } from "@/lib/i18n";
 import i18n from "@/lib/i18n/i18next";
 import { bootstrapPreferences, PreferencesProvider, usePreferences, type BootState } from "@/providers/PreferencesProvider";
-import { QuickExitProvider, useQuickExit } from "@/providers/QuickExitProvider";
 import { colors, fonts, radius, spacing } from "@/theme";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-/** Nothing is persisted: the cache lives in memory only and is dropped by Quick Exit. */
+/** Nothing is persisted: the cache lives in memory only. */
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, staleTime: 5 * 60_000, gcTime: 10 * 60_000, refetchOnWindowFocus: false },
+    queries: { retry: shouldRetry, staleTime: 5 * 60_000, gcTime: 10 * 60_000, refetchOnWindowFocus: false },
     mutations: { retry: 0 },
   },
 });
@@ -79,10 +78,8 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <PreferencesProvider initial={boot}>
-            <QuickExitProvider>
-              <StatusBar style="dark" />
-              <AppNavigator />
-            </QuickExitProvider>
+            <StatusBar style="dark" />
+            <AppNavigator />
           </PreferencesProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
@@ -91,11 +88,7 @@ export default function RootLayout() {
 }
 
 function AppNavigator() {
-  const { exited } = useQuickExit();
   const { onboarded } = usePreferences();
-
-  // Quick Exit: the navigator (and every screen's state) unmounts; only the neutral screen remains.
-  if (exited) return <NeutralNotes />;
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
@@ -112,6 +105,8 @@ function AppNavigator() {
         <Stack.Screen name="pathway" />
         <Stack.Screen name="privacy" />
         <Stack.Screen name="sources" />
+        <Stack.Screen name="community/index" />
+        <Stack.Screen name="community/[id]" />
       </Stack.Protected>
     </Stack>
   );

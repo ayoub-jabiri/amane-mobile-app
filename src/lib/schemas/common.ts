@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { HarassmentCategoryId, HarassmentPeriodId, ReportBand } from "@/types";
 
-/** Same-origin proxy envelope: `{ success, message, data }`. */
+/** The Laravel API envelope: `{ success, message, data }`. */
 export const envelope = <T extends z.ZodType>(data: T) =>
   z.object({ success: z.boolean(), message: z.string().optional(), data });
 

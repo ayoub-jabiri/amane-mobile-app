@@ -1,10 +1,10 @@
 import { router, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
+import { CommunityHomeCta } from "@/components/features/community/CommunityHomeCta";
 import { MapPreview } from "@/components/features/harassment-map/MapPreview";
 import { FadeInView, Stagger } from "@/components/motion";
 import {
-  Badge,
   Button,
   Card,
   ErrorState,
@@ -37,7 +37,7 @@ const tiles: Tile[] = [
 
 export default function HomeScreen() {
   const { t } = useTranslation();
-  const clusters = useMapClusters("all");
+  const clusters = useMapClusters();
   const summary = clusters.data?.summary;
 
   const stats = summary
@@ -61,7 +61,6 @@ export default function HomeScreen() {
       <Card tone="navy" padded={false} style={styles.mapCard}>
         <View style={styles.mapCardBody}>
           <View style={styles.rowBetween}>
-            <Badge label={t("app.common.demoData")} tone="onNavy" icon="info" />
             <Icon name="map" color={colors.white} size={20} />
           </View>
           <Text variant="heading" color={colors.white}>
@@ -126,6 +125,8 @@ export default function HomeScreen() {
           </Stagger>
         </View>
       </Section>
+
+      <CommunityHomeCta />
 
       <Card tone="peach" style={styles.support}>
         <View style={styles.supportHead}>

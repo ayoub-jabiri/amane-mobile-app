@@ -1,11 +1,12 @@
 # Amane (أمان) — mobile app
 
-Expo / React Native app for Amane: anonymous harassment map, simplified guides on violence and rights,
-the support pathway, a directory of support services and an information chat. Arabic first (RTL),
-with Darija (`ary`), Tamazight (`zgh`), French and English.
+Expo / React Native app for Amane: anonymous harassment map, an anonymous community space, simplified
+guides on violence and rights, the support pathway, a directory of support services and an information
+chat. Arabic first (RTL), with Darija (`ary`), Tamazight (`zgh`), French and English.
 
-The UI is complete and runs on **static data** by default (`src/data`, shared with the web app).
-Every screen reads data through the API layer, so switching to the real backend is one variable.
+The app talks **directly to the Amane Laravel API**: no proxy, no mock data, no secret in the app.
+Editorial content (guides, rights, pathway, sources) ships with the app in `src/data`, because the
+backend has no content endpoints.
 
 ## Stack
 
@@ -24,7 +25,8 @@ npx expo start
 
 ### Expo Go vs. development build
 
-MapLibre ships native code that **Expo Go does not include**. In Expo Go (and on web) the app still
+MapLibre and `expo-audio` (voice questions in the chat) ship native code that **Expo Go does not
+include**. `expo-audio` is new in this version: rebuild your development build. In Expo Go (and on web) the app still
 works: the map screens show the city list fallback, and the services map toggle is hidden.
 For the real maps, use a development build:
 
@@ -44,24 +46,25 @@ bundle: never put a secret in them.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `EXPO_PUBLIC_USE_MOCK` | `true` | `false` switches every service from `src/data` to the backend. |
-| `EXPO_PUBLIC_API_URL` | `https://api.amane.ma/api/v1` | Base URL of the Laravel API (see `API_DOCS.md` in the backend repo). |
+| `EXPO_PUBLIC_API_URL` | `https://api.amane.ma/api/v1` | Base URL of the Laravel API, ending in `/api/v1` (see `API_DOCS.md` in the backend repo). |
 | `EXPO_PUBLIC_MAP_STYLE_URL` | bundled `src/data/map-style.json` (web app style, OpenFreeMap tiles) | Optional MapLibre style URL override. |
 
-### Mock vs. backend
+`EXPO_PUBLIC_API_URL` must use `https://`. In development only, plain `http://` is accepted for local
+hosts (`localhost`, `127.0.0.1`, `10.0.2.2` for the Android emulator, LAN addresses), e.g.
+`http://10.0.2.2:8000/api/v1`. URLs with credentials, a query string or a fragment are refused; an
+invalid value is ignored (with a warning in development) and the default URL is used.
 
-- `src/lib/api/*` holds one service per domain. Each checks `USE_MOCK` and either returns the static
-  data (with a short simulated latency) or calls the backend through `client.ts`, validating every
-  response with the schemas in `src/lib/schemas`.
-- `src/lib/api/hooks` exposes them as React Query hooks; screens only use these hooks.
-- In mock mode, report submission and chat answers are simulated and nothing leaves the device.
+### Data layer
 
-### Proposed backend change: `window=30d`
-
-The map's "Last 30 days" filter is applied locally in mock mode (the reports carry only an ISO week).
-Against the backend, the app sends `GET /public/harassment/cells?window=30d`. This parameter is **not
-in the current API** and is proposed; until it exists, the backend ignores it and returns every
-published cell.
+- `src/lib/api/client.ts` calls the API anonymously (no auth header, no cookies) with a 25 s timeout
+  and validates the `{ success, message, data, meta? }` envelope. Every failure is an `ApiError`
+  (`invalid`, `rateLimited`, `unavailable`, `timeout`, `network`, `invalid-response`).
+- `src/lib/api/*` holds one service per domain (harassment map and reports, community, chat and
+  transcription, centers); every response is checked with the schemas in `src/lib/schemas`.
+- `src/lib/api/hooks` exposes them as React Query hooks; screens only use these hooks. Queries retry
+  only network errors, timeouts and 503/504.
+- The map filters by category and time of day (`category`, `period` on `/public/harassment/cells`).
+  The backend has no date-window parameter.
 
 ## Scripts
 
@@ -83,9 +86,9 @@ src/
   components/
     ui/                design-system primitives (Button, Card, Sheet, Screen, …)
     motion/            animation helpers (PressableScale, Stagger, FadeInView)
-    navigation/        custom tab bar (with the Quick Exit button)
-    features/          map, chat, report, services, language, content
-  data/                static content shared with the web app
+    navigation/        custom tab bar (raised "Ask Amane" button in the middle)
+    features/          map, community, chat, report, services, language, content
+  data/                editorial content and reference data shared with the web app
   lib/                 api, geo, i18n, schemas, utils, storage, links
   messages/            web copy (5 locales) + app/ (mobile-only copy)
   providers/           preferences (locale, onboarding) and query client
@@ -94,19 +97,24 @@ src/
 
 ## Safety and privacy rules
 
-- **Quick exit** is reachable on every screen (tab bar, bottom bar of other screens, every sheet).
-  It unmounts the navigator (dropping all in-memory state and the query cache) and shows a neutral screen. On Android, `FLAG_SECURE` hides the app
-  from recent apps and also blocks screenshots.
+- **Screen protection**: on Android, `FLAG_SECURE` hides the app from recent apps and blocks screenshots; on iOS,
+  the app-switcher preview is blurred.
 - No account, analytics or ads. Only the locale and the onboarding flag are stored (SecureStore).
 - Chat messages and report answers live in memory only.
 - Report locations are snapped on the device to a ~150 m cell; the exact point is discarded.
-  The map shows bands (3–5, 6–10, 11+), never counts; areas under 3 reports are hidden.
+  The map shows bands (1–2, 3–5, 6–10, 11+), never exact counts.
+- Voice questions are recorded only while recording is on, sent once for transcription, then deleted
+  from the device. The transcript is shown for review; nothing is sent to the chat automatically.
+- The chat shares the location only when the person turns it on.
+- Community posts and comments are anonymous (optional alias); text fields turn off autofill and
+  autocorrect learning. The backend refuses texts that contain contact details.
 - Links open only for `https:` and `tel:`; e-mail addresses are shown as text.
 - Location is requested only when the person taps "Show my location".
 
 ## Known limits
 
-- Voice input in the chat is a mock (no microphone); the flow and states are real.
+- Voice transcription accepts Arabic, French and English hints only: Darija is sent as Arabic and
+  Tamazight without a hint (automatic detection).
 - Tamazight (`zgh`) copy needs review by a native speaker; dates fall back to French formatting
   when the runtime lacks `zgh` Intl data.
 - Content is a prototype pending legal / specialist review (see the notes in each screen).

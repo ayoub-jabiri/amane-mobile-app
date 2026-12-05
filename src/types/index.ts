@@ -155,7 +155,6 @@ export type HarassmentCategoryId =
     | "work-study";
 /** Time of day — never a date or an hour. */
 export type HarassmentPeriodId = "morning" | "afternoon" | "evening" | "night";
-export type HarassmentReportStatus = "published" | "pending" | "hidden";
 
 export interface HarassmentCategory {
     id: HarassmentCategoryId;
@@ -171,20 +170,6 @@ export interface HarassmentPeriod {
 export interface HarassmentFilters {
     category: HarassmentCategoryId | "all";
     period: HarassmentPeriodId | "all";
-}
-
-/** One anonymous report. Lives in the data layer only — the UI never receives it. */
-export interface HarassmentReport {
-    id: string;
-    cellId: string;
-    /** Snapped cell centre — never the exact point. */
-    lat: number;
-    lng: number;
-    category: HarassmentCategoryId;
-    period: HarassmentPeriodId;
-    /** ISO week, e.g. "2026-W41" — no day or time. */
-    createdWeek: string;
-    status: HarassmentReportStatus;
 }
 
 /** Public aggregate for one grid cell that reached the publication threshold. */

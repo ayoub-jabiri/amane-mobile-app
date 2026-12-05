@@ -10,10 +10,9 @@ import { directorySource } from "@/data/services";
 import { violenceTypes } from "@/data/violence";
 import { localize } from "@/lib/i18n";
 import type { LegalSource, Locale, PathwayStep, RightTopic, ViolenceType } from "@/types";
-import { simulateLatency } from "./simulate";
 
 /*
- * Editorial content (guides, rights, pathway, sources). It ships with the app in every mode: the
+ * Editorial content (guides, rights, pathway, sources). It ships with the app because the
  * backend has no content endpoints. Screens read it through these functions only, so it can move to
  * an API later without touching the UI.
  */
@@ -21,7 +20,6 @@ import { simulateLatency } from "./simulate";
 const byOrder = <T extends { order: number }>(items: T[]) => [...items].sort((a, b) => a.order - b.order);
 
 export async function getViolenceTypes(locale: Locale): Promise<ViolenceType[]> {
-  await simulateLatency(120);
   return byOrder(localize<ViolenceType[]>(violenceTypes, locale));
 }
 
@@ -31,12 +29,10 @@ export async function getViolenceType(slug: string, locale: Locale): Promise<Vio
 }
 
 export async function getRightTopics(locale: Locale): Promise<RightTopic[]> {
-  await simulateLatency(120);
   return byOrder(localize<RightTopic[]>(rightTopics, locale));
 }
 
 export async function getPathwaySteps(locale: Locale): Promise<PathwayStep[]> {
-  await simulateLatency(120);
   return byOrder(localize<PathwayStep[]>(pathwaySteps, locale));
 }
 
@@ -48,7 +44,6 @@ export interface SourcesContent {
 }
 
 export async function getSources(locale: Locale): Promise<SourcesContent> {
-  await simulateLatency(120);
   return {
     legalLinks: legalReferenceLinks,
     international: localize<InternationalInstrument[]>(internationalFramework, locale),

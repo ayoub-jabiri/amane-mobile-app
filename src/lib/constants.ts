@@ -5,21 +5,40 @@ import type { Locale } from "@/types";
  * bundle, so they must never hold a secret.
  */
 
-/**
- * Static data from `src/data` (the default) or the real backend. Set EXPO_PUBLIC_USE_MOCK=false and
- * EXPO_PUBLIC_API_URL to switch every service at once.
- */
-export const USE_MOCK = process.env.EXPO_PUBLIC_USE_MOCK !== "false";
-/** Base URL of the Amane Laravel API (`{APP_URL}/api/v1`); endpoint paths start with `/public` or `/chat`. */
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL || "https://api.amane.ma/api/v1").replace(/\/+$/, "");
-export const API_CLIENT_TIMEOUT_MS = 25_000;
+const DEFAULT_API_URL = "https://api.amane.ma/api/v1";
+/** Hosts a development build may reach over plain http (simulator, Android emulator, LAN). */
+const DEV_HTTP_HOST = /^(localhost|127\.0\.0\.1|10\.0\.2\.2|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
 
-/** Simulated latency of the static services, so loading states are exercised. */
-export const MOCK_LATENCY_MS = 350;
-/** Simulated latency for the mocked chat endpoint. */
-export const MOCK_CHAT_DELAY_MS = 900;
-/** Simulated latency for the mocked transcription. */
-export const MOCK_TRANSCRIBE_DELAY_MS = 1200;
+/**
+ * Validates `EXPO_PUBLIC_API_URL`: https only, except plain http to a local host in development.
+ * Duplicate and trailing slashes are dropped. Returns null when the value can't be used.
+ */
+export function parseApiUrl(raw: string | undefined, dev: boolean): string | null {
+  if (!raw?.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const secure = url.protocol === "https:";
+  const localDev = dev && url.protocol === "http:" && DEV_HTTP_HOST.test(url.hostname);
+  if ((!secure && !localDev) || url.username || url.password || url.search || url.hash) return null;
+  const path = url.pathname.replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+  return `${url.protocol}//${url.host}${path}`;
+}
+
+function resolveApiUrl(): string {
+  const raw = process.env.EXPO_PUBLIC_API_URL;
+  const parsed = parseApiUrl(raw, __DEV__);
+  if (parsed) return parsed;
+  if (raw && __DEV__) console.warn(`[amane] Ignoring invalid EXPO_PUBLIC_API_URL "${raw}", using ${DEFAULT_API_URL}`);
+  return DEFAULT_API_URL;
+}
+
+/** Base URL of the Amane Laravel API (`{APP_URL}/api/v1`). The app calls it directly: there is no proxy. */
+export const API_URL = resolveApiUrl();
+export const API_CLIENT_TIMEOUT_MS = 25_000;
 
 /** Matches the backend validation rule for `POST /chat`. */
 export const CHAT_MAX_LENGTH = 2000;
@@ -37,25 +56,19 @@ export const VOICE_MIN_SECONDS = 1;
 /** The remaining time is shown once a recording gets this close to the limit. */
 export const VOICE_WARNING_SECONDS = 10;
 export const VOICE_MAX_BYTES = 2 * 1024 * 1024;
-export const VOICE_MIME_TYPES = ["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav"] as const;
-/** The static voice mock stops "recording" by itself after this many seconds. */
-export const MOCK_RECORDING_SECONDS = 7;
+/** Recordings are AAC in an MPEG-4 container (`.m4a`), which the backend accepts as `audio/mp4`. */
+export const VOICE_MIME_TYPE = "audio/mp4";
 
 /**
  * Privacy threshold of the public harassment map: an area is never shown below this many published
- * reports. Mirrors the backend's SAFETY_PUBLIC_MIN_REPORTS (API_DOCS, "Public harassment map").
+ * reports. The backend applies it (SAFETY_PUBLIC_MIN_REPORTS, default 1); the app only displays it.
  */
-export const MIN_PUBLISH_REPORTS = 3;
-/** Minimum delay before a new report counts towards a cell (the API's SAFETY_PUBLISH_DELAY_MINUTES). */
-export const MIN_REPORT_AGE_HOURS = 0;
-/** Simulated per-session limit for anonymous reports in the static demo (the API enforces the real one). */
-export const REPORT_RATE_LIMIT = 3;
-export const REPORT_RATE_WINDOW_MS = 10 * 60 * 1000;
-/**
- * "Last 30 days" filter. Reports only carry an ISO week, so the window is the last N weeks of the
- * dataset. The backend will take a `period=30d` query parameter (see README).
- */
-export const RECENT_WINDOW_WEEKS = 5;
+export const MIN_PUBLISH_REPORTS = 1;
+
+/** Posts per feed page (the backend accepts 1-30, like the web proxy the app asks for 10). */
+export const COMMUNITY_PAGE_SIZE = 10;
+/** Feed search waits this long after the last keystroke. */
+export const COMMUNITY_SEARCH_DEBOUNCE_MS = 350;
 
 /**
  * Optional override of the map style (any MapLibre style URL, e.g. a self-hosted PMTiles style). By default

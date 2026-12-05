@@ -5,7 +5,6 @@ import Animated, { ZoomIn, useReducedMotion } from "react-native-reanimated";
 import { useReportDraft } from "@/components/features/report/ReportDraft";
 import { Stagger } from "@/components/motion";
 import { Button, Card, Header, Headline, Icon, IconButton, Screen, Text } from "@/components/ui";
-import { USE_MOCK } from "@/lib/constants";
 import { colors, radius, spacing } from "@/theme";
 
 export default function ReportDone() {
@@ -59,7 +58,7 @@ export default function ReportDone() {
       </Text>
       <Headline lines={t("app.report.doneTitleLines", { returnObjects: true })} highlight={t("app.report.doneHighlight")} align="center" />
       <Text color={colors.muted} align="center" accessibilityLiveRegion="polite">
-        {USE_MOCK ? t("app.report.staticNotice") : t("mapReport.confirmation.body")}
+        {t("mapReport.confirmation.body")}
       </Text>
 
       <Card style={styles.facts}>

@@ -3,34 +3,22 @@ import {
   CHAT_MAX_COOLDOWN_S,
   CHAT_MAX_LENGTH,
   CHAT_RATE_LIMIT_COOLDOWN_S,
-  VOICE_MIME_TYPES,
+  VOICE_MAX_BYTES,
+  VOICE_MIN_SECONDS,
 } from "@/lib/constants";
 import type { TranscribeLanguage } from "@/lib/schemas/chat";
 import type { ChatMessage, Locale } from "@/types";
-import { ApiError, toApiError } from "../errors";
-
-/** What the demo (./mock) and the real proxy calls (./index) both implement. */
-export interface ChatImpl {
-  /**
-   * `locale` only picks the demo answer; the model answers in the language the user writes in.
-   * `context` is optional and sent only when it exists: a shared position and the last turns.
-   */
-  answer(message: string, locale: Locale, signal?: AbortSignal, context?: ChatContext): Promise<string>;
-  /**
-   * Speech to text. Resolves with the trimmed transcript, `""` when no speech was recognised.
-   * `audio` is null in the static demo, which records nothing.
-   */
-  transcribe(audio: VoiceClip | null, options: TranscribeOptions): Promise<string>;
-}
+import { toApiError } from "../errors";
 
 /** A recorded file on the device, uploaded as multipart (React Native's `{ uri, type, name }` part). */
 export interface VoiceClip {
   uri: string;
-  mimeType: VoiceMimeType;
+  /** Container type of the file, e.g. `audio/mp4` for expo-audio's `.m4a`. */
+  mimeType: string;
 }
 
 export interface TranscribeOptions {
-  /** The page's language: a hint for the recogniser (and the demo text). */
+  /** The app's language: a hint for the recogniser. */
   locale: Locale;
   /** Cancels the upload; rejects with an `AbortError`. */
   signal?: AbortSignal;
@@ -127,14 +115,6 @@ export function createUserMessage(content: string): ChatMessage {
   return { id: createId(), role: "user", content };
 }
 
-export type VoiceMimeType = (typeof VOICE_MIME_TYPES)[number];
-
-/** `audio/webm;codecs=opus` -> `audio/webm`; `null` when the container is not accepted. */
-export function voiceMimeType(type: string): VoiceMimeType | null {
-  const base = type.split(";")[0].trim().toLowerCase();
-  return (VOICE_MIME_TYPES as readonly string[]).includes(base) ? (base as VoiceMimeType) : null;
-}
-
 /**
  * The recogniser's language hint. Darija goes as Arabic (there is no Darija model); Amazigh has
  * no supported code, so the language is left to auto-detection.
@@ -164,8 +144,16 @@ export type VoiceErrorKind =
   | "unavailable"
   | "network";
 
-/** Thrown by `transcribe` when nothing was recognised, so the UI can ask to try again. */
-export const noSpeechError = () => new ApiError("No speech was recognised", 422, undefined, "invalid");
+/**
+ * Checks a finished recording before it is uploaded: long enough to hold speech, small enough for
+ * the backend's 2 MB limit. `null` when it can be sent.
+ */
+export function checkRecording(durationMs: number, bytes: number | null): VoiceErrorKind | null {
+  if (durationMs < VOICE_MIN_SECONDS * 1000) return "tooShort";
+  if (bytes !== null && bytes > VOICE_MAX_BYTES) return "tooLarge";
+  if (bytes === 0) return "tooShort";
+  return null;
+}
 
 /** Maps any error thrown by `transcribe` to what the voice input shows. */
 export function describeTranscribeError(error: unknown): VoiceErrorKind {

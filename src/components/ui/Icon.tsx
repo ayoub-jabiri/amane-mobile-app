@@ -57,12 +57,17 @@ const icons = {
   world: { ios: "globe.europe.africa.fill", android: "public", web: "public" },
   filters: { ios: "slider.horizontal.3", android: "tune", web: "tune" },
   expand: { ios: "chevron.down", android: "expand_more", web: "expand_more" },
+  heart: { ios: "heart.fill", android: "favorite", web: "favorite" },
+  bolt: { ios: "bolt.fill", android: "bolt", web: "bolt" },
+  hand: { ios: "hand.raised.fill", android: "back_hand", web: "back_hand" },
+  comment: { ios: "bubble.left.fill", android: "chat_bubble", web: "chat_bubble" },
+  reply: { ios: "arrowshape.turn.up.left.fill", android: "reply", web: "reply" },
 } as const satisfies Record<string, SymbolName>;
 
 export type IconName = keyof typeof icons;
 
 /** Icons that point along the reading direction and must mirror in RTL. */
-const directional: ReadonlySet<IconName> = new Set(["forward", "back", "arrowForward", "exit", "send"]);
+const directional: ReadonlySet<IconName> = new Set(["forward", "back", "arrowForward", "exit", "send", "reply"]);
 
 export interface IconProps {
   name: IconName;

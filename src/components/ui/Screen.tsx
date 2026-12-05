@@ -11,9 +11,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, spacing } from "@/theme";
-import { QuickExitButton } from "./QuickExitButton";
 
-/** True for screens inside the tab navigator: the tab bar already carries Quick Exit and the bottom inset. */
+/** True for screens inside the tab navigator: the tab bar already handles the bottom inset. */
 const TabChromeContext = createContext(false);
 export const TabChromeProvider = ({ children }: { children: ReactNode }) => (
   <TabChromeContext value>{children}</TabChromeContext>
@@ -23,7 +22,7 @@ export interface ScreenProps {
   children: ReactNode;
   /** Pinned at the top, outside the scroll view (usually a `Header`). */
   header?: ReactNode;
-  /** Pinned at the bottom, above Quick Exit (e.g. the wizard's next button). */
+  /** Pinned at the bottom (e.g. the wizard's next button). */
   footer?: ReactNode;
   /** Set to false for full-bleed content that manages its own scrolling (chat, lists). */
   scroll?: boolean;
@@ -34,8 +33,8 @@ export interface ScreenProps {
 }
 
 /**
- * Every screen's frame. The bottom bar is laid out (never floating), so Quick Exit and CTAs each get
- * their own space and nothing is covered, at any text size.
+ * Every screen's frame. The footer is laid out (never floating), so CTAs never cover content, at any
+ * text size.
  */
 export function Screen({
   children,
@@ -67,14 +66,19 @@ export function Screen({
   );
 
   return (
-    <View style={[styles.flex, { backgroundColor: background, paddingTop: insets.top }]}>
+    <View
+      style={[
+        styles.flex,
+        { backgroundColor: background, paddingTop: insets.top },
+        !inTabs && !footer && { paddingBottom: insets.bottom },
+      ]}
+    >
       {header}
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {body}
-        {footer || !inTabs ? (
-          <View style={[styles.bottomBar, !inTabs && { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+        {footer ? (
+          <View style={[styles.bottomBar, { paddingBottom: inTabs ? spacing.md : Math.max(insets.bottom, spacing.md) }]}>
             {footer}
-            {inTabs ? null : <QuickExitButton />}
           </View>
         ) : null}
       </KeyboardAvoidingView>

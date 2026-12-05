@@ -4,7 +4,7 @@ import { Stagger } from "@/components/motion";
 import { Card, Header, Headline, Icon, Screen, Text, type IconName } from "@/components/ui";
 import { colors, radius, spacing } from "@/theme";
 
-const pointIcons: readonly IconName[] = ["lock", "exit", "chat", "map", "locate"];
+const pointIcons: readonly IconName[] = ["lock", "hidden", "chat", "map", "locate"];
 
 export default function Privacy() {
   const { t } = useTranslation();

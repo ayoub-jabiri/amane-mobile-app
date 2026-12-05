@@ -67,6 +67,7 @@ export default function MoreScreen() {
     { icon: "balance", label: t("rights.eyebrow"), href: "/rights" },
     { icon: "route", label: t("pathway.eyebrow"), href: "/pathway" },
     { icon: "flag", label: t("mapReport.eyebrow"), href: "/report" },
+      { icon: "groups", label: t("community.metaTitle"), href: "/community" },
   ];
   const settings: Row[] = [
     {
@@ -87,15 +88,6 @@ export default function MoreScreen() {
       <Section title={t("app.more.settings")}>
         <RowGroup rows={settings} />
       </Section>
-      <Card tone="mint" style={styles.exit}>
-        <Icon name="exit" color={colors.mintDark} size={22} />
-        <View style={styles.flex}>
-          <Text variant="smallStrong">{t("app.quickExit.label")}</Text>
-          <Text variant="small" color={colors.muted}>
-            {t("app.quickExit.hint")}
-          </Text>
-        </View>
-      </Card>
       <View style={styles.meta}>
         <Text variant="caption" color={colors.muted} align="center">
           {t("app.more.contentUpdated", { date: formatDate(CONTENT_LAST_UPDATED, locale) })}
@@ -130,6 +122,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   flex: { flex: 1 },
-  exit: { flexDirection: "row", gap: spacing.md, alignItems: "flex-start" },
   meta: { gap: spacing.xxs },
 });

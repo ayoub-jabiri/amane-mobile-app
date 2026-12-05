@@ -1,8 +1,10 @@
 import { router } from "expo-router";
-import { useEffect, useEffectEvent, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { MessageBubble } from "@/components/features/chat/MessageBubble";
+import { useChatLocation } from "@/components/features/chat/useChatLocation";
+import { useVoiceRecorder, type VoiceStatus } from "@/components/features/chat/useVoiceRecorder";
 import { Waveform } from "@/components/features/chat/Waveform";
 import { FadeInView, triggerHaptic } from "@/components/motion";
 import { Button, Card, Chip, Header, Icon, IconButton, Screen, Text } from "@/components/ui";
@@ -14,23 +16,22 @@ import {
   validateChatMessage,
   type ChatErrorInfo,
 } from "@/lib/api/chat";
-import { useSendMessage, useTranscribe } from "@/lib/api/hooks";
-import { CHAT_COUNTER_THRESHOLD, CHAT_LOW_ACCURACY_LOCALES, CHAT_MAX_LENGTH, MOCK_RECORDING_SECONDS } from "@/lib/constants";
+import { useSendMessage } from "@/lib/api/hooks";
+import {
+  CHAT_COUNTER_THRESHOLD,
+  CHAT_LOW_ACCURACY_LOCALES,
+  CHAT_MAX_LENGTH,
+  VOICE_MAX_SECONDS,
+  VOICE_WARNING_SECONDS,
+} from "@/lib/constants";
 import { usePreferences } from "@/providers/PreferencesProvider";
 import { colors, radius, spacing, typography } from "@/theme";
 import { startAlign } from "@/theme/rtl";
 import type { ChatMessage } from "@/types";
 
-type Voice =
-  | { kind: "idle" }
-  | { kind: "recording"; seconds: number }
-  | { kind: "transcribing" }
-  | { kind: "review"; original: string }
-  | { kind: "error" };
+const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-const formatTime = (seconds: number) => `0:${String(seconds).padStart(2, "0")}`;
-
-/** Conversation kept in component state only: leaving the app, Quick Exit or a restart forgets it. */
+/** Conversation kept in component state only: leaving the app or a restart forgets it. */
 export default function ChatScreen() {
   const { t } = useTranslation();
   const { locale, isRTL } = usePreferences();
@@ -38,12 +39,18 @@ export default function ChatScreen() {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<(ChatErrorInfo & { message: string }) | null>(null);
   const [cooldown, setCooldown] = useState(0);
-  const [voice, setVoice] = useState<Voice>({ kind: "idle" });
+  /** The transcribed text, kept so an edited draft can be restored; `null` when not reviewing. */
+  const [review, setReview] = useState<string | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const abort = useRef<AbortController | null>(null);
   const send = useSendMessage();
-  const transcribe = useTranscribe();
+  const location = useChatLocation();
+  const voice = useVoiceRecorder((text) => {
+    triggerHaptic("success");
+    setDraft(text);
+    setReview(text);
+  });
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -53,18 +60,6 @@ export default function ChatScreen() {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
-  // Mock recording: a timer only, no microphone. It stops by itself after a few seconds.
-  const finishRecording = useEffectEvent(() => void stopRecording());
-  useEffect(() => {
-    if (voice.kind !== "recording") return;
-    if (voice.seconds >= MOCK_RECORDING_SECONDS) {
-      finishRecording();
-      return;
-    }
-    const timer = setTimeout(() => setVoice({ kind: "recording", seconds: voice.seconds + 1 }), 1000);
-    return () => clearTimeout(timer);
-  }, [voice]);
-
   const ask = async (raw: string, previous: ChatMessage[] = messages) => {
     const validation = validateChatMessage(raw);
     if (!validation.ok || send.isPending || cooldown > 0) return;
@@ -73,13 +68,14 @@ export default function ChatScreen() {
     setMessages(next);
     setDraft("");
     setError(null);
-    setVoice({ kind: "idle" });
+    setReview(null);
     abort.current?.abort();
     abort.current = new AbortController();
     try {
       const answer = await send.mutateAsync({
         message: validation.message,
         history: buildChatHistory(previous),
+        location: location.location,
         signal: abort.current.signal,
       });
       setMessages((current) => [...current, { id: createId(), role: "assistant", content: answer }]);
@@ -97,94 +93,101 @@ export default function ChatScreen() {
   const startRecording = () => {
     triggerHaptic("light");
     setError(null);
-    setVoice({ kind: "recording", seconds: 0 });
+    setReview(null);
+    void voice.start();
   };
-
-  async function stopRecording() {
-    setVoice({ kind: "transcribing" });
-    try {
-      const text = await transcribe.mutateAsync({ audio: null });
-      if (!text) throw new Error("empty");
-      triggerHaptic("success");
-      setDraft(text);
-      setVoice({ kind: "review", original: text });
-    } catch {
-      triggerHaptic("warning");
-      setVoice({ kind: "error" });
-    }
-  }
 
   const newConversation = () => {
     abort.current?.abort();
     setMessages([]);
     setDraft("");
     setError(null);
-    setVoice({ kind: "idle" });
+    setReview(null);
+    void voice.cancel();
   };
 
   const validation = validateChatMessage(draft);
   const remaining = CHAT_MAX_LENGTH - draft.length;
   const canSend = validation.ok && !send.isPending && cooldown === 0;
-  const busy = voice.kind === "recording" || voice.kind === "transcribing";
+  const status = voice.status;
+  const busy = status.kind === "requesting" || status.kind === "recording" || status.kind === "transcribing";
+  const secondsLeft = Math.max(0, VOICE_MAX_SECONDS - voice.seconds);
+  const voiceError = (error: Extract<VoiceStatus, { kind: "error" }>) =>
+    error.error === "permissionDenied" ? t("app.chat.micDenied") : t(`chat.voice.errors.${error.error}`, { max: VOICE_MAX_SECONDS });
+  const locationNote =
+    location.status === "on"
+      ? t("chat.location.shared")
+      : location.status === "denied"
+        ? t("app.chat.locationDenied")
+        : location.status === "unavailable"
+          ? t("chat.location.errors.unavailable")
+          : null;
 
-  const composer =
-    voice.kind === "recording" || voice.kind === "transcribing" ? (
-      <View style={styles.voicePanel} accessibilityLiveRegion="polite">
-        <Text variant="bodyStrong" align="center">
-          {voice.kind === "recording" ? t("app.chat.recordingTitle") : t("chat.voice.transcribing")}
-        </Text>
-        <Waveform active={voice.kind === "recording"} />
-        {voice.kind === "recording" ? (
-          <>
-            <Text variant="small" color={colors.muted} align="center">
-              {t("chat.voice.recording", { time: formatTime(voice.seconds) })}
-            </Text>
-            <View style={styles.voiceActions}>
-              <Button label={t("chat.voice.cancel")} variant="secondary" size="sm" onPress={() => setVoice({ kind: "idle" })} />
-              <Button label={t("chat.voice.stop")} icon="stop" size="sm" onPress={() => void stopRecording()} />
-            </View>
-            <Button
-              label={t("app.chat.simulateError")}
-              variant="ghost"
-              size="sm"
-              onPress={() => {
-                triggerHaptic("warning");
-                setVoice({ kind: "error" });
-              }}
-            />
-          </>
-        ) : null}
-        <Text variant="caption" color={colors.muted} align="center">
-          {t("app.chat.voiceMock")}
-        </Text>
-      </View>
-    ) : voice.kind === "error" ? (
-      <View style={[styles.voicePanel, styles.voiceError]} accessibilityLiveRegion="assertive">
-        <View style={styles.errorHead}>
-          <Icon name="warning" color={colors.danger} size={22} />
-          <Text variant="bodyStrong" style={styles.flex}>
-            {t("app.chat.errorTitle")}
+  const composer = busy ? (
+    <View style={styles.voicePanel} accessibilityLiveRegion="polite">
+      <Text variant="bodyStrong" align="center">
+        {status.kind === "requesting"
+          ? t("chat.voice.requesting")
+          : status.kind === "recording"
+            ? t("app.chat.recordingTitle")
+            : t("chat.voice.transcribing")}
+      </Text>
+      <Waveform active={status.kind === "recording"} />
+      {status.kind === "recording" ? (
+        <>
+          <Text variant="small" color={colors.muted} align="center">
+            {t("chat.voice.recording", { time: formatTime(voice.seconds) })}
           </Text>
-        </View>
-        <Text variant="small" color={colors.muted}>
-          {t("app.chat.errorBody")}
-        </Text>
+          {secondsLeft <= VOICE_WARNING_SECONDS ? (
+            <Text variant="smallStrong" color={colors.accent} align="center" accessibilityLiveRegion="assertive">
+              {t("chat.voice.remaining", { seconds: secondsLeft })}
+            </Text>
+          ) : null}
+          <View style={styles.voiceActions}>
+            <Button label={t("chat.voice.cancel")} variant="secondary" size="sm" onPress={() => void voice.cancel()} />
+            <Button label={t("chat.voice.stop")} icon="stop" size="sm" onPress={() => void voice.stop()} />
+          </View>
+        </>
+      ) : status.kind === "transcribing" ? (
         <View style={styles.voiceActions}>
-          <Button label={t("app.chat.errorBack")} variant="secondary" size="sm" onPress={() => setVoice({ kind: "idle" })} />
-          <Button label={t("app.common.retry")} icon="mic" size="sm" onPress={startRecording} />
+          <Button label={t("chat.voice.cancel")} variant="secondary" size="sm" onPress={() => void voice.cancel()} />
         </View>
+      ) : null}
+      <Text variant="caption" color={colors.muted} align="center">
+        {t("chat.voice.privacy")}
+      </Text>
+    </View>
+  ) : status.kind === "error" ? (
+    <View style={[styles.voicePanel, styles.voiceError]} accessibilityLiveRegion="assertive">
+      <View style={styles.errorHead}>
+        <Icon name="warning" color={colors.danger} size={22} />
+        <Text variant="bodyStrong" style={styles.flex}>
+          {t("app.chat.errorTitle")}
+        </Text>
       </View>
-    ) : (
+      <Text variant="small" color={colors.muted}>
+        {voiceError(status)}
+      </Text>
+      <View style={styles.voiceActions}>
+        <Button label={t("app.chat.errorBack")} variant="secondary" size="sm" onPress={voice.dismiss} />
+        {status.canOpenSettings ? (
+          <Button label={t("app.chat.openSettings")} icon="forward" size="sm" onPress={() => void Linking.openSettings()} />
+        ) : (
+          <Button label={t("app.common.retry")} icon="mic" size="sm" onPress={startRecording} />
+        )}
+      </View>
+    </View>
+  ) : (
       <View style={styles.composer}>
-        {voice.kind === "review" ? (
+        {review !== null ? (
           <View style={styles.review} accessibilityLiveRegion="polite">
             <Text variant="smallStrong">{t("app.chat.reviewTitle")}</Text>
             <Text variant="caption" color={colors.muted}>
               {t("app.chat.reviewHint")}
             </Text>
             <View style={styles.reviewActions}>
-              {draft !== voice.original ? (
-                <Chip label={t("app.chat.restore")} role="button" icon="refresh" onPress={() => setDraft(voice.original)} />
+              {draft !== review ? (
+                <Chip label={t("app.chat.restore")} role="button" icon="refresh" onPress={() => setDraft(review)} />
               ) : null}
               <Chip
                 label={t("app.chat.deleteDraft")}
@@ -192,7 +195,7 @@ export default function ChatScreen() {
                 icon="trash"
                 onPress={() => {
                   setDraft("");
-                  setVoice({ kind: "idle" });
+                  setReview(null);
                 }}
               />
             </View>
@@ -230,6 +233,27 @@ export default function ChatScreen() {
         {cooldown > 0 ? (
           <Text variant="caption" color={colors.accent}>
             {t("chat.cooldown", { seconds: cooldown })}
+          </Text>
+        ) : null}
+        <View style={styles.locationRow}>
+          <Chip
+            label={
+              location.status === "locating"
+                ? t("chat.location.locating")
+                : location.status === "on"
+                  ? t("chat.location.stop")
+                  : t("chat.location.share")
+            }
+            icon="locate"
+            role="checkbox"
+            selected={location.status === "on"}
+            accessibilityHint={t("chat.location.privacy")}
+            onPress={location.status === "on" ? location.stop : location.status === "locating" ? undefined : () => void location.share()}
+          />
+        </View>
+        {locationNote ? (
+          <Text variant="caption" color={location.status === "on" ? colors.muted : colors.accent} accessibilityLiveRegion="polite">
+            {locationNote}
           </Text>
         ) : null}
       </View>
@@ -397,5 +421,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   voiceError: { borderColor: colors.dangerSoft },
+  locationRow: { flexDirection: "row" },
   voiceActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, justifyContent: "center" },
 });

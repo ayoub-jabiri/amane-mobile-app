@@ -67,7 +67,17 @@
         {
           "locationWhenInUsePermission": "Amane uses your location only on your device to centre the map. It is never sent or stored."
         }
-      ]
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Amane uses the microphone only while you record a voice message. The recording is turned into text and then deleted; it is never stored.",
+          "recordAudioAndroid": true,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

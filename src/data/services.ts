@@ -4,8 +4,7 @@ import type { LegalSource, MapCity, Region, ServiceType } from "@/types";
 /*
  * Vocabulary of the support directory. The listings themselves (names, phones, emails, addresses) are
  * never written here: they come from the official Béni Mellal-Khénifra directory (Projet Aïcha), served by
- * the backend's `GET /public/centers` and mirrored in `src/data/support-directory.json` (see
- * `npm run directory:sync`). Only labels, descriptions and the region/province lists live in this file.
+ * the backend's `GET /public/centers`. Only labels, descriptions and the region/province lists live in this file.
  */
 
 /** Every listing cites the same official source. */

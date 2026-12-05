@@ -9,7 +9,7 @@ import { BandBubble, useBandLabel } from "./Band";
 /** Bands that can actually appear: below the publication threshold nothing is shown. */
 export const visibleBands = reportBandIds.filter((band) => band !== "1-2");
 
-/** The map key: size + number cues per band, then how to read clusters, the threshold and the 30-day filter. */
+/** The map key: size + number cues per band, then how to read clusters and the threshold. */
 export function MapLegend() {
   const { t } = useTranslation();
   const bandLabel = useBandLabel();
@@ -31,7 +31,7 @@ export function MapLegend() {
         t("app.map.keySize"),
         t("app.map.keyThreshold", { min: MIN_PUBLISH_REPORTS }),
         t("app.map.keyClusters"),
-        t("app.map.keyRecent"),
+        t("harassmentMap.legend.hidden"),
         t("harassmentMap.limitationsBody"),
       ].map((line) => (
         <View key={line} style={styles.note}>

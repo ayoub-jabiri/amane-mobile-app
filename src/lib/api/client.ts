@@ -22,15 +22,25 @@ export interface ApiRequestOptions<T extends z.ZodType> {
 const invalidResponse = (path: string, cause: unknown) =>
   new ApiError(`Invalid response from ${path}`, 502, undefined, "invalid-response", { cause });
 
+/** Pagination of the backend's list endpoints (`meta` next to `data`). */
+export const pageMetaSchema = z.object({
+  current_page: z.number().int(),
+  last_page: z.number().int(),
+  per_page: z.number().int().optional(),
+  total: z.number().int(),
+});
+
+export type PageMeta = z.infer<typeof pageMetaSchema>;
+
 /**
- * Calls the same-origin proxy and returns the validated `data` of its `{ success, message, data }`
- * envelope. Anonymous (no auth header, no cookies), aborted after API_CLIENT_TIMEOUT_MS.
- * Every failure is an `ApiError`, except an abort requested by the caller, which is rethrown as is.
+ * Calls the Laravel API and returns its validated `{ success, message, data, meta? }` envelope.
+ * Anonymous (no auth header, no cookies), aborted after API_CLIENT_TIMEOUT_MS. Every failure is an
+ * `ApiError`, except an abort requested by the caller, which is rethrown as is.
  */
-export async function apiRequest<T extends z.ZodType>(
+async function request<T extends z.ZodType>(
   path: string,
   { schema, method = "GET", body, signal, locale }: ApiRequestOptions<T>,
-): Promise<z.infer<T>> {
+): Promise<{ data: z.infer<T>; meta?: unknown }> {
   const url = locale ? `${API_URL}${path}${path.includes("?") ? "&" : "?"}locale=${locale}` : API_URL + path;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), API_CLIENT_TIMEOUT_MS);
@@ -60,14 +70,14 @@ export async function apiRequest<T extends z.ZodType>(
     } catch (error) {
       throw invalidResponse(path, error);
     }
-    const reply = envelope(z.unknown()).safeParse(json);
+    const reply = envelope(z.unknown()).extend({ meta: z.unknown().optional() }).safeParse(json);
     if (!reply.success) throw invalidResponse(path, reply.error);
     if (!reply.data.success) {
       throw new ApiError(reply.data.message || `Request to ${path} failed`, res.status, undefined, "unknown");
     }
     const data = schema.safeParse(reply.data.data);
     if (!data.success) throw invalidResponse(path, data.error);
-    return data.data;
+    return { data: data.data, meta: reply.data.meta };
   } catch (error) {
     if (signal?.aborted) throw error;
     throw toApiError(error);
@@ -75,4 +85,20 @@ export async function apiRequest<T extends z.ZodType>(
     clearTimeout(timer);
     signal?.removeEventListener("abort", forwardAbort);
   }
+}
+
+/** Returns the validated `data` of the envelope. */
+export async function apiRequest<T extends z.ZodType>(path: string, options: ApiRequestOptions<T>): Promise<z.infer<T>> {
+  return (await request(path, options)).data;
+}
+
+/** For paginated endpoints: the validated `data` and its `meta`. */
+export async function apiRequestPage<T extends z.ZodType>(
+  path: string,
+  options: ApiRequestOptions<T>,
+): Promise<{ data: z.infer<T>; meta: PageMeta }> {
+  const { data, meta } = await request(path, options);
+  const parsed = pageMetaSchema.safeParse(meta);
+  if (!parsed.success) throw invalidResponse(path, parsed.error);
+  return { data, meta: parsed.data };
 }

@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 import { MapView } from "@/components/features/harassment-map/AmaneMap";
 import { CellDetail } from "@/components/features/harassment-map/CellDetail";
 import { CityList } from "@/components/features/harassment-map/CityList";
+import { MapFilters, isFiltered } from "@/components/features/harassment-map/MapFilters";
 import { MapLegend } from "@/components/features/harassment-map/MapLegend";
 import type { AmaneMapHandle } from "@/components/features/harassment-map/types";
 import { useLocateMe } from "@/components/features/harassment-map/useLocateMe";
@@ -13,7 +14,6 @@ import {
   BottomSheet,
   Button,
   Card,
-  Chip,
   EmptyState,
   ErrorState,
   Header,
@@ -25,23 +25,23 @@ import {
   Text,
 } from "@/components/ui";
 import { useMapClusters } from "@/lib/api/hooks";
-import type { MapPeriod } from "@/lib/api/harassment";
+import { ALL_FILTERS } from "@/lib/api/harassment/logic";
 import { usePreferences } from "@/providers/PreferencesProvider";
 import { colors, radius, shadow, spacing } from "@/theme";
-import type { HarassmentCell } from "@/types";
+import type { HarassmentCell, HarassmentFilters } from "@/types";
 
 const CITY_ZOOM = 11.5;
 
 export default function MapScreen() {
   const { t } = useTranslation();
   const { locale } = usePreferences();
-  const [period, setPeriod] = useState<MapPeriod>("all");
+  const [mapFilters, setMapFilters] = useState<HarassmentFilters>(ALL_FILTERS);
   const [keyOpen, setKeyOpen] = useState(false);
   const [citiesOpen, setCitiesOpen] = useState(false);
   const [selected, setSelected] = useState<HarassmentCell | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
   const map = useRef<AmaneMapHandle>(null);
-  const clusters = useMapClusters(period);
+  const clusters = useMapClusters(mapFilters);
   const locateMe = useLocateMe((position) => map.current?.flyTo(position.lat, position.lng, 13));
 
   const cities = clusters.data?.cities ?? [];
@@ -49,12 +49,7 @@ export default function MapScreen() {
   const showMap = MapView !== null && !mapFailed;
   const cityName = (cell: HarassmentCell) => cities.find((city) => city.cityId === cell.cityId)?.name;
 
-  const filters = (
-    <View style={styles.filters} accessibilityRole="radiogroup" accessibilityLabel={t("app.map.filtersLabel")}>
-      <Chip label={t("app.map.filterAll")} selected={period === "all"} onPress={() => setPeriod("all")} />
-      <Chip label={t("app.map.filterRecent")} selected={period === "30d"} icon="clock" onPress={() => setPeriod("30d")} />
-    </View>
-  );
+  const filters = <MapFilters value={mapFilters} onChange={setMapFilters} />;
 
   const header = (
     <Header
@@ -81,8 +76,8 @@ export default function MapScreen() {
       icon="map"
       title={t("harassmentMap.states.emptyTitle")}
       body={t("harassmentMap.states.emptyBody")}
-      actionLabel={period === "30d" ? t("harassmentMap.states.reset") : undefined}
-      onAction={period === "30d" ? () => setPeriod("all") : undefined}
+      actionLabel={isFiltered(mapFilters) ? t("harassmentMap.states.reset") : undefined}
+      onAction={isFiltered(mapFilters) ? () => setMapFilters(ALL_FILTERS) : undefined}
     />
   ) : null;
 
@@ -125,7 +120,7 @@ export default function MapScreen() {
         </Card>
         {status ?? <CityList cities={cities} />}
         <Text variant="small" color={colors.muted}>
-          {t("harassmentMap.demoNotice")}
+          {t("harassmentMap.live.approximateNotice")}
         </Text>
         {sheets}
       </Screen>
@@ -205,7 +200,7 @@ export default function MapScreen() {
         </View>
       )}
       <Text variant="caption" color={colors.muted}>
-        {t("harassmentMap.live.approximateNotice")} · {t("app.common.demoData")}
+        {t("harassmentMap.live.approximateNotice")}
       </Text>
       {sheets}
     </Screen>
@@ -215,7 +210,6 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   body: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: spacing.md },
   headerEnd: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  filters: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   mapFrame: {
     flex: 1,
     minHeight: 280,

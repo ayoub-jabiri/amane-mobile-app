@@ -1,13 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from "react-native-gesture-handler";
 import Animated, { useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { SheetTransition, useBackdropStyle } from "@/components/motion";
 import { colors, radius, spacing } from "@/theme";
-import { QuickExitButton } from "./QuickExitButton";
 import { IconButton } from "./IconButton";
 import { Text } from "./Text";
 
@@ -25,7 +24,7 @@ const DISMISS_VELOCITY = 900;
 
 /**
  * Modal sheet: slides up, dims the screen, closes on the backdrop, the close button, Android back or a
- * downward drag on the handle. Quick Exit stays reachable inside it (sheets sit above the global one).
+ * downward drag on the handle.
  */
 export function BottomSheet({ visible, onClose, title, children, footer }: BottomSheetProps) {
   const { t } = useTranslation();
@@ -45,11 +44,9 @@ export function BottomSheet({ visible, onClose, title, children, footer }: Botto
     },
     onDeactivate: (event) => {
       "worklet";
-      if (event.translationY > DISMISS_DISTANCE || event.velocityY > DISMISS_VELOCITY) {
-        scheduleOnRN(onClose);
-      } else {
-        drag.value = withSpring(0, { damping: 20 });
-      }
+      // The parent decides: if it keeps the sheet open (e.g. "keep writing?"), it springs back.
+      if (event.translationY > DISMISS_DISTANCE || event.velocityY > DISMISS_VELOCITY) scheduleOnRN(onClose);
+      drag.value = withSpring(0, { damping: 20 });
     },
   });
 
@@ -64,7 +61,8 @@ export function BottomSheet({ visible, onClose, title, children, footer }: Botto
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <GestureHandlerRootView style={styles.root}>
+      <GestureHandlerRootView style={styles.flex}>
+        <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -103,17 +101,16 @@ export function BottomSheet({ visible, onClose, title, children, footer }: Botto
               {children}
             </ScrollView>
             {footer ? <View style={styles.footer}>{footer}</View> : null}
-            <View style={styles.exitRow}>
-              <QuickExitButton compact />
-            </View>
           </View>
         </SheetTransition>
+        </KeyboardAvoidingView>
       </GestureHandlerRootView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   root: { flex: 1, justifyContent: "flex-end" },
   backdrop: { backgroundColor: colors.overlay },
   sheet: {
@@ -136,5 +133,4 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { paddingHorizontal: spacing.xl, paddingBottom: spacing.lg, gap: spacing.md },
   footer: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
-  exitRow: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, alignItems: "flex-start" },
 });

@@ -5,13 +5,11 @@ import {
   harassmentPeriods,
   reportBands,
 } from "@/data/harassment";
-import { MIN_PUBLISH_REPORTS } from "@/lib/constants";
 import { snapToCell } from "@/lib/geo/snapToCell";
 import { defaultLocale, localize } from "@/lib/i18n";
-import { categoryIds, periodIds, reportBandIds } from "@/lib/schemas/common";
+import { reportBandIds } from "@/lib/schemas/common";
 import { reportInputSchema } from "@/lib/schemas/harassment";
 import type {
-  FlagCellResult,
   GuidanceLink,
   HarassmentCategory,
   HarassmentCategoryId,
@@ -21,9 +19,7 @@ import type {
   HarassmentFilters,
   HarassmentPeriod,
   HarassmentPeriodId,
-  HarassmentReport,
   HarassmentReportInput,
-  HarassmentReportResult,
   Locale,
   MapBounds,
   ReportBand,
@@ -31,54 +27,23 @@ import type {
 } from "@/types";
 import { ApiError } from "../errors";
 
-/* Pure helpers of the harassment map, shared by the mock, the real proxy calls and the server mappers. */
+/* Pure helpers of the harassment map, shared by the API calls (./index) and the mappers. */
 
 /** Landmark labels are only attached to cells within ~600 m of the landmark. */
 const LABEL_RADIUS_DEG = 0.006;
-const MAX_TOP_CATEGORIES = 3;
 
 export const ALL_FILTERS: HarassmentFilters = {
   category: "all",
   period: "all",
 };
 
-export interface GetCellsOptions {
-  locale: Locale;
-  /** Demo only: waits a little, like a request would. Ignored by the real calls. */
-  simulateLatency?: boolean;
-  /** Aborts the real request (rejects with an `AbortError`). Ignored by the demo. */
-  signal?: AbortSignal;
-}
-
-/** What the demo (./mock) and the real proxy calls (./index) both implement. */
-export interface HarassmentImpl {
-  getCells(bounds: MapBounds | null, filters: HarassmentFilters, options: GetCellsOptions): Promise<HarassmentCell[]>;
-  submitReport(report: PreparedReport): Promise<HarassmentReportResult>;
-  flagCell(cellId: string): Promise<FlagCellResult>;
-}
-
-/** Proxy path of the cells request: bounds to 4 decimals, filters only when not "all". */
-export function cellsPath(bounds: MapBounds | null, filters: HarassmentFilters): string {
+/** Query of `GET /public/harassment/cells`: bounds to 4 decimals, filters only when not "all". */
+export function cellsQuery(bounds: MapBounds | null, filters: HarassmentFilters): string {
   const params = new URLSearchParams();
-  if (bounds) for (const [key, value] of Object.entries(bounds)) params.set(key, value.toFixed(4));
+  if (bounds) for (const key of ["south", "west", "north", "east"] as const) params.set(key, bounds[key].toFixed(4));
   if (filters.category !== "all") params.set("category", filters.category);
   if (filters.period !== "all") params.set("period", filters.period);
-  const query = params.toString();
-  return query ? `/harassment/cells?${query}` : "/harassment/cells";
-}
-
-export function bandFor(count: number): ReportBand | null {
-  if (count < MIN_PUBLISH_REPORTS) return null;
-  if (count <= 2) return "1-2";
-  if (count <= 5) return "3-5";
-  if (count <= 10) return "6-10";
-  return "11+";
-}
-
-function rankBy<T extends string>(values: T[], order: readonly T[]): T[] {
-  const counts = new Map<T, number>();
-  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
-  return [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || order.indexOf(a) - order.indexOf(b));
+  return params.toString();
 }
 
 export const citiesFor = (locale: Locale) => localize<HarassmentCity[]>(harassmentCities, locale);
@@ -142,51 +107,6 @@ export const MAX_VIEW_DEGREES = 0.49;
 export const needsViewRequest = (bounds: MapBounds) =>
   bounds.north - bounds.south <= MAX_VIEW_DEGREES && bounds.east - bounds.west <= MAX_VIEW_DEGREES;
 
-/**
- * Pure aggregation: published reports only, filtered, grouped per cell, and suppressed below
- * MIN_PUBLISH_REPORTS. Pending and hidden reports never influence the output.
- * Landmark labels are in `locale`.
- */
-export function selectCells(
-  reports: readonly HarassmentReport[],
-  filters: HarassmentFilters = ALL_FILTERS,
-  bounds?: MapBounds | null,
-  locale: Locale = defaultLocale,
-): HarassmentCell[] {
-  const cities = citiesFor(locale);
-  const groups = new Map<string, HarassmentReport[]>();
-  for (const report of reports) {
-    if (report.status !== "published") continue;
-    if (filters.category !== "all" && report.category !== filters.category) continue;
-    if (filters.period !== "all" && report.period !== filters.period) continue;
-    groups.set(report.cellId, [...(groups.get(report.cellId) ?? []), report]);
-  }
-
-  const cells: HarassmentCell[] = [];
-  for (const [cellId, members] of groups) {
-    const band = bandFor(members.length);
-    if (!band) continue;
-    const { lat, lng } = members[0];
-    const cell: HarassmentCell = {
-      cellId,
-      centerLat: lat,
-      centerLng: lng,
-      band,
-      topCategories: rankBy<HarassmentCategoryId>(
-        members.map((report) => report.category),
-        categoryIds,
-      ).slice(0, MAX_TOP_CATEGORIES),
-      periods: rankBy<HarassmentPeriodId>(
-        members.map((report) => report.period),
-        periodIds,
-      ),
-      ...locate(cities, lat, lng),
-    };
-    if (!bounds || inBounds(cell, bounds)) cells.push(cell);
-  }
-  return cells;
-}
-
 /** City roll-up for the overview: one entry per city with at least one published cell. */
 export function groupCellsByCity(
   cells: readonly HarassmentCell[],
@@ -204,26 +124,6 @@ export function groupCellsByCity(
     );
     return [{ cityId: city.id, name: city.name, lat: city.lat, lng: city.lng, band, cellCount: members.length }];
   });
-}
-
-/* ---------------------------------- time window ---------------------------------- */
-
-/** `"2026-W41"` -> a number that orders weeks across years; NaN when malformed. */
-export function weekIndex(isoWeek: string): number {
-  const match = /^(\d{4})-W(\d{2})$/.exec(isoWeek);
-  return match ? Number(match[1]) * 53 + Number(match[2]) : NaN;
-}
-
-/**
- * The "last 30 days" filter of the demo. Reports carry only an ISO week, so it keeps the reports of
- * the last `weeks` weeks of the dataset (relative to its newest report, not to today, so the demo
- * never goes empty as time passes).
- */
-export function withinRecentWeeks(reports: readonly HarassmentReport[], weeks: number): HarassmentReport[] {
-  const indexes = reports.map((report) => weekIndex(report.createdWeek));
-  const newest = Math.max(...indexes.filter(Number.isFinite));
-  if (!Number.isFinite(newest)) return [];
-  return reports.filter((_, i) => indexes[i] > newest - weeks);
 }
 
 /* --------------------------------- static content --------------------------------- */

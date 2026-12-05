@@ -1,8 +1,9 @@
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Badge, Button, Text } from "@/components/ui";
-import { useReportOptions } from "@/lib/api/hooks";
+import { Badge, Button, Icon, Text } from "@/components/ui";
+import { toApiError } from "@/lib/api/errors";
+import { useFlagCell, useReportOptions } from "@/lib/api/hooks";
 import { joinPlace } from "@/lib/utils";
 import { usePreferences } from "@/providers/PreferencesProvider";
 import { colors, spacing } from "@/theme";
@@ -81,6 +82,51 @@ export function CellDetail({ cell, cityName, onClose }: { cell: HarassmentCell; 
           });
         }}
       />
+
+      <FlagArea cellId={cell.cellId} />
+    </View>
+  );
+}
+
+/** "Report an error in this area": one anonymous flag, then a thank-you instead of the button. */
+function FlagArea({ cellId }: { cellId: string }) {
+  const { t } = useTranslation();
+  const flag = useFlagCell();
+  const kind = flag.error ? toApiError(flag.error).kind : null;
+  const errorKey =
+    kind === "rateLimited"
+      ? "harassmentMap.detail.flagRateLimited"
+      : kind === "unavailable"
+        ? "harassmentMap.detail.flagUnavailable"
+        : kind
+          ? "harassmentMap.detail.flagError"
+          : null;
+
+  if (flag.data) {
+    return (
+      <View style={styles.flagDone} accessibilityLiveRegion="polite">
+        <Icon name="checkCircle" size={18} color={colors.mintDark} />
+        <Text variant="small" style={styles.flex}>
+          {flag.data.status === "already-flagged" ? t("harassmentMap.detail.alreadyFlagged") : t("harassmentMap.detail.flagged")}
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.group}>
+      <Button
+        label={flag.isPending ? t("harassmentMap.detail.flagging") : t("harassmentMap.detail.flag")}
+        icon="flag"
+        variant="ghost"
+        size="sm"
+        disabled={flag.isPending}
+        onPress={() => flag.mutate(cellId)}
+      />
+      {errorKey ? (
+        <Text variant="small" color={colors.danger} align="center" accessibilityLiveRegion="assertive">
+          {t(errorKey)}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -91,4 +137,5 @@ const styles = StyleSheet.create({
   flex: { flex: 1, gap: spacing.xxs },
   group: { gap: spacing.xs },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  flagDone: { flexDirection: "row", gap: spacing.sm, alignItems: "center", justifyContent: "center" },
 });

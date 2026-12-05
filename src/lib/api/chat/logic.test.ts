@@ -1,6 +1,6 @@
-import { CHAT_HISTORY_MAX_TURNS, CHAT_MAX_LENGTH } from "@/lib/constants";
+import { CHAT_HISTORY_MAX_TURNS, CHAT_MAX_LENGTH, VOICE_MAX_BYTES } from "@/lib/constants";
 import { ApiError } from "../errors";
-import { buildChatHistory, describeChatError, plainAnswer, validateChatMessage } from "./logic";
+import { buildChatHistory, checkRecording, describeChatError, plainAnswer, validateChatMessage } from "./logic";
 
 describe("validateChatMessage", () => {
   it("trims, and refuses empty or too long messages", () => {
@@ -37,5 +37,18 @@ describe("plainAnswer", () => {
     expect(plainAnswer("## Title\n**Bold** see [Adala](https://adala.justice.gov.ma)\n- one")).toBe(
       "Title\nBold see Adala (https://adala.justice.gov.ma)\n• one",
     );
+  });
+});
+
+describe("checkRecording", () => {
+  it("refuses recordings too short or too large for the backend", () => {
+    expect(checkRecording(400, 1000)).toBe("tooShort");
+    expect(checkRecording(5000, 0)).toBe("tooShort");
+    expect(checkRecording(5000, VOICE_MAX_BYTES + 1)).toBe("tooLarge");
+  });
+
+  it("accepts a normal recording, even when its size is unknown", () => {
+    expect(checkRecording(5000, 40_000)).toBeNull();
+    expect(checkRecording(5000, null)).toBeNull();
   });
 });
